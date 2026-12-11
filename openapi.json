@@ -1,0 +1,780 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "大赛问数取数服务",
+    "version": "1.1.0",
+    "description": "华为软件精英挑战赛指标取数。四个指标：M-0000 报名总数、M-0001 有效报名数、M-0002 判分滞后天数、M-0003 代金券领取率。\n\n调用约定：任何问数问题先调 list_metrics 做同义词匹配，再调 fetch_metric。接口返回 ok=false 时必须如实告知失败原因（如 DIMENSION_DATA_MISSING），不得估算、不得编造。"
+  },
+  "servers": [
+    {
+      "url": "https://competition-qna-metrics.app.workbuddy.host",
+      "description": "线上取数服务（分享部署，需 sharecode）"
+    }
+  ],
+  "tags": [
+    {
+      "name": "元数据",
+      "description": "指标目录、维度枚举、目标值。理解问题前先读这些。"
+    },
+    {
+      "name": "取数",
+      "description": "按指标取数，支持维度拆分、交叉、时间序列。"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "sharecode": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Share-Code",
+        "description": "分享部署的访问码，创建插件时填 O67QQBHKT5，之后每次调用自动带上。"
+      }
+    },
+    "schemas": {
+      "ErrorBody": {
+        "type": "object",
+        "required": [
+          "ok",
+          "error"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "恒为 false"
+          },
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "reason"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "错误码：METRIC_NOT_FOUND / DIMENSION_NOT_SUPPORTED / DIMENSION_DATA_MISSING / DIM_VALUE_NOT_FOUND / SERIES_NOT_SUPPORTED / PARAM_MISSING",
+                "example": "DIMENSION_DATA_MISSING"
+              },
+              "reason": {
+                "type": "string",
+                "description": "给人看的中文原因，直接转述给用户",
+                "example": "院校字段尚未迁移到指标层，暂无该校维度数据"
+              },
+              "detail": {
+                "type": "object",
+                "description": "补充信息（可选）",
+                "nullable": true
+              }
+            }
+          }
+        }
+      },
+      "MetricItem": {
+        "type": "object",
+        "required": [
+          "code",
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "M-0001"
+          },
+          "name": {
+            "type": "string",
+            "example": "有效报名数"
+          },
+          "type": {
+            "type": "string",
+            "example": "派生"
+          },
+          "unit": {
+            "type": "string",
+            "example": "人"
+          },
+          "synonyms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "用户可能说的别名"
+          },
+          "genus": {
+            "type": "string",
+            "description": "上位概念，用于判断问题问的是哪一类指标",
+            "example": "报名"
+          },
+          "dimensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "该指标可拆分的维度"
+          },
+          "caliber": {
+            "type": "string",
+            "description": "口径定义，回答时必须带上"
+          },
+          "note": {
+            "type": "string",
+            "description": "易错点提示"
+          }
+        }
+      },
+      "MetricCatalog": {
+        "type": "object",
+        "required": [
+          "ok",
+          "data"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "metrics"
+            ],
+            "properties": {
+              "metrics": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MetricItem"
+                }
+              },
+              "dims_known_but_missing": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "知道但数据未就绪的维度，被问到时必须如实拒绝"
+              },
+              "as_of": {
+                "type": "string",
+                "description": "数据截止日期"
+              }
+            }
+          }
+        }
+      },
+      "DimensionItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "T-AI"
+          },
+          "name": {
+            "type": "string",
+            "example": "AI应用"
+          },
+          "alias": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "用户可能说的中文别名"
+          }
+        }
+      },
+      "DimensionList": {
+        "type": "object",
+        "required": [
+          "ok",
+          "data"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "track_id": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DimensionItem"
+                },
+                "description": "赛道"
+              },
+              "channel_id": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DimensionItem"
+                },
+                "description": "渠道"
+              },
+              "competition_id": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DimensionItem"
+                },
+                "description": "赛事"
+              },
+              "dims_known_but_missing": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "TargetList": {
+        "type": "object",
+        "required": [
+          "ok",
+          "data"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "targets": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "number",
+                      "description": "目标值"
+                    },
+                    "deadline": {
+                      "type": "string",
+                      "description": "截止日期"
+                    },
+                    "locked": {
+                      "type": "boolean",
+                      "description": "目标是否已锁定（锁定后不由 agent 改）"
+                    }
+                  }
+                }
+              },
+              "baselines": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "description": "基线值，用于判断好坏"
+              }
+            }
+          }
+        }
+      },
+      "MetricValue": {
+        "type": "object",
+        "required": [
+          "ok",
+          "data"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "metric"
+            ],
+            "properties": {
+              "metric": {
+                "type": "string",
+                "example": "M-0001"
+              },
+              "dimension": {
+                "type": "string",
+                "description": "仅带维度查询时出现",
+                "example": "track_id"
+              },
+              "dim_value": {
+                "type": "string",
+                "description": "仅指定维度值时出现",
+                "example": "T-AI"
+              },
+              "value": {
+                "type": "number",
+                "description": "数值。查询分布时没有此字段，看 distribution",
+                "example": 310
+              },
+              "unit": {
+                "type": "string",
+                "example": "人"
+              },
+              "distribution": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "description": "维度分布。带 dim 不带 dim_value 时返回，如 {T-AI:310,T-SW:400}"
+              }
+            }
+          },
+          "as_of": {
+            "type": "string",
+            "description": "数据截止日期",
+            "example": "2026-12-10"
+          },
+          "source": {
+            "type": "string",
+            "description": "数据来源，mock 表示模拟数据",
+            "example": "mock"
+          }
+        }
+      },
+      "CrossValue": {
+        "type": "object",
+        "required": [
+          "ok",
+          "data"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "metric": {
+                "type": "string"
+              },
+              "track": {
+                "type": "string",
+                "example": "T-AI"
+              },
+              "channel": {
+                "type": "string",
+                "example": "CH-CAMPUS"
+              },
+              "value": {
+                "type": "number"
+              },
+              "unit": {
+                "type": "string"
+              }
+            }
+          },
+          "as_of": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      },
+      "MetricSeries": {
+        "type": "object",
+        "required": [
+          "ok",
+          "data"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "metric": {
+                "type": "string"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "series": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "date",
+                    "value"
+                  ],
+                  "properties": {
+                    "date": {
+                      "type": "string",
+                      "example": "2026-12-01"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "as_of": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "security": [
+    {
+      "sharecode": []
+    }
+  ],
+  "paths": {
+    "/catalog": {
+      "get": {
+        "tags": [
+          "元数据"
+        ],
+        "operationId": "list_metrics",
+        "summary": "列出全部指标及其同义词、可用维度、口径",
+        "description": "回答任何问数问题前先调这个，用它做同义词匹配，不要凭印象拼指标编码。返回里 dims_known_but_missing 列出“知道但数据未就绪”的维度，被问到时必须如实拒绝。",
+        "parameters": [
+          {
+            "name": "sharecode",
+            "in": "query",
+            "required": false,
+            "description": "访问码。插件鉴权会自动注入；手工 curl 调试时必须带，缺了会被网关拦成 HTML。",
+            "schema": {
+              "type": "string",
+              "default": "O67QQBHKT5"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "指标目录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricCatalog"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dimensions": {
+      "get": {
+        "tags": [
+          "元数据"
+        ],
+        "operationId": "list_dimensions",
+        "summary": "列出赛道、渠道、赛事的枚举值与别名",
+        "description": "把用户说的中文（如「AI赛道」）映射成编码（如 T-AI）。做维度映射前先调它。",
+        "parameters": [
+          {
+            "name": "sharecode",
+            "in": "query",
+            "required": false,
+            "description": "访问码。插件鉴权会自动注入；手工 curl 调试时必须带，缺了会被网关拦成 HTML。",
+            "schema": {
+              "type": "string",
+              "default": "O67QQBHKT5"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "维度枚举",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DimensionList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/targets": {
+      "get": {
+        "tags": [
+          "元数据"
+        ],
+        "operationId": "get_targets",
+        "summary": "获取各指标的目标值与基线",
+        "description": "算进度、判断是否达标、判断「严重吗」时用。目标由人锁定，agent 只读不改。",
+        "parameters": [
+          {
+            "name": "sharecode",
+            "in": "query",
+            "required": false,
+            "description": "访问码。插件鉴权会自动注入；手工 curl 调试时必须带，缺了会被网关拦成 HTML。",
+            "schema": {
+              "type": "string",
+              "default": "O67QQBHKT5"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "目标值与基线",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TargetList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/metric/{code}": {
+      "get": {
+        "tags": [
+          "取数"
+        ],
+        "operationId": "fetch_metric",
+        "summary": "取单个指标的值或按维度分布",
+        "description": "三种用法：不带 dim 返回总量；带 dim 不带 dim_value 返回该维度分布；带 dim 和 dim_value 返回单值。返回 ok=false 时必须如实告知 error.reason，禁止估算。问「报名」类问题要同时给 M-0000 和 M-0001 两个数并说明口径差异。",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "description": "指标编码，必须是 /catalog 返回过的 code",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "M-0000",
+                "M-0001",
+                "M-0002",
+                "M-0003"
+              ]
+            }
+          },
+          {
+            "name": "dim",
+            "in": "query",
+            "required": false,
+            "description": "维度。school 属已知但未就绪，会返回 DIMENSION_DATA_MISSING，这是预期行为。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "track_id",
+                "channel_id",
+                "competition_id",
+                "school"
+              ]
+            }
+          },
+          {
+            "name": "dim_value",
+            "in": "query",
+            "required": false,
+            "description": "维度值编码，如 T-AI（AI应用赛道）、CH-XHS（小红书渠道）",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "description": "统计截至日期，YYYY-MM-DD。不传用数据默认 as_of。",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sharecode",
+            "in": "query",
+            "required": false,
+            "description": "访问码。插件鉴权会自动注入；手工 curl 调试时必须带，缺了会被网关拦成 HTML。",
+            "schema": {
+              "type": "string",
+              "default": "O67QQBHKT5"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "指标值、维度分布或单值",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricValue"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "结构化失败。必须把 error.reason 原样告知用户，禁止估算或编造数字。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cross": {
+      "get": {
+        "tags": [
+          "取数"
+        ],
+        "operationId": "fetch_cross",
+        "summary": "按赛道和渠道双维度交叉取数",
+        "description": "用户同时指定赛道和渠道时用，例如「AI赛道在小红书报了多少」。两个维度都必填。",
+        "parameters": [
+          {
+            "name": "metric",
+            "in": "query",
+            "required": true,
+            "description": "指标编码，如 M-0001",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "M-0000",
+                "M-0001",
+                "M-0002",
+                "M-0003"
+              ]
+            }
+          },
+          {
+            "name": "track",
+            "in": "query",
+            "required": true,
+            "description": "赛道编码，如 T-AI",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "required": true,
+            "description": "渠道编码，如 CH-CAMPUS",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sharecode",
+            "in": "query",
+            "required": false,
+            "description": "访问码。插件鉴权会自动注入；手工 curl 调试时必须带，缺了会被网关拦成 HTML。",
+            "schema": {
+              "type": "string",
+              "default": "O67QQBHKT5"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "交叉维度数值",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrossValue"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "结构化失败。必须把 error.reason 原样告知用户，禁止估算或编造数字。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/series": {
+      "get": {
+        "tags": [
+          "取数"
+        ],
+        "operationId": "fetch_series",
+        "summary": "取指标的日序列，用于趋势与环比",
+        "description": "问「涨了还是跌了」「趋势怎么样」时用。只有部分指标有日序列，M-0003 只有快照。",
+        "parameters": [
+          {
+            "name": "metric",
+            "in": "query",
+            "required": true,
+            "description": "指标编码，如 M-0001",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "M-0000",
+                "M-0001",
+                "M-0002",
+                "M-0003"
+              ]
+            }
+          },
+          {
+            "name": "sharecode",
+            "in": "query",
+            "required": false,
+            "description": "访问码。插件鉴权会自动注入；手工 curl 调试时必须带，缺了会被网关拦成 HTML。",
+            "schema": {
+              "type": "string",
+              "default": "O67QQBHKT5"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "日序列",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricSeries"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "结构化失败。必须把 error.reason 原样告知用户，禁止估算或编造数字。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
